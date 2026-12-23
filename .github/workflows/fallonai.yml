@@ -13,6 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
       - name: Checkout FallonAI
@@ -25,17 +26,18 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
-          cmdline-tools-version: 12266719
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
+          cmdline-tools-version: 15859902
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
           accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
 
-      - name: Generate Gradle configuration
+      - name: Generate Gradle project
+        shell: bash
         run: |
+          mkdir -p app/src/main
+
           cat > settings.gradle <<'EOF'
           pluginManagement {
               repositories {
@@ -44,6 +46,7 @@ jobs:
                   gradlePluginPortal()
               }
           }
+
           dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
               repositories {
@@ -51,6 +54,7 @@ jobs:
                   mavenCentral()
               }
           }
+
           rootProject.name = "FallonAI"
           include ':app'
           EOF
@@ -82,6 +86,7 @@ jobs:
                   debug {
                       minifyEnabled false
                   }
+
                   release {
                       minifyEnabled false
                   }
@@ -97,16 +102,20 @@ jobs:
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET"/>
+
               <application
                   android:label="FallonAI"
                   android:theme="@android:style/Theme.Material.NoActionBar">
+
                   <activity
                       android:name=".MainActivity"
                       android:exported="true">
+
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
+
                   </activity>
               </application>
           </manifest>
@@ -117,13 +126,17 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Verify project source
+        run: |
+          test -f app/src/main/java/com/fallonai/app/MainActivity.java
+
       - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+        run: gradle --no-daemon assembleDebug --stacktrace
 
       - name: Build Release APK
-        run: gradle assembleRelease --stacktrace
+        run: gradle --no-daemon assembleRelease --stacktrace
 
-      - name: Upload APKs
+      - name: Upload APK files
         uses: actions/upload-artifact@v4
         with:
           name: FallonAI-APKs
