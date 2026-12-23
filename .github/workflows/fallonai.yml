@@ -33,7 +33,41 @@ jobs:
           accept-android-sdk-licenses: true
           log-accepted-android-sdk-licenses: false
 
-      - name: Generate Gradle project
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Find MainActivity and detect package
+        shell: bash
+        run: |
+          FILE=$(find . -type f -name "MainActivity.java" \
+            -not -path "*/build/*" | head -n 1)
+
+          if [ -z "$FILE" ]; then
+            echo "MainActivity.java not found!"
+            find . -maxdepth 7 -type f
+            exit 1
+          fi
+
+          PACKAGE=$(grep -m 1 '^package ' "$FILE" \
+            | sed 's/package //;s/;//;s/ //g')
+
+          if [ -z "$PACKAGE" ]; then
+            echo "Java package not detected!"
+            exit 1
+          fi
+
+          echo "Found: $FILE"
+          echo "Package: $PACKAGE"
+
+          DEST="app/src/main/java/$(echo "$PACKAGE" | tr '.' '/')"
+          mkdir -p "$DEST"
+          cp "$FILE" "$DEST/MainActivity.java"
+
+          echo "APP_PACKAGE=$PACKAGE" >> "$GITHUB_ENV"
+
+      - name: Generate Android project
         shell: bash
         run: |
           mkdir -p app/src/main
@@ -86,7 +120,6 @@ jobs:
                   debug {
                       minifyEnabled false
                   }
-
                   release {
                       minifyEnabled false
                   }
@@ -99,36 +132,23 @@ jobs:
           }
           EOF
 
-          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          cat > app/src/main/AndroidManifest.xml <<EOF
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET"/>
-
               <application
                   android:label="FallonAI"
                   android:theme="@android:style/Theme.Material.NoActionBar">
-
                   <activity
-                      android:name=".MainActivity"
+                      android:name="$APP_PACKAGE.MainActivity"
                       android:exported="true">
-
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
-
                   </activity>
               </application>
           </manifest>
           EOF
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-
-      - name: Verify project source
-        run: |
-          test -f app/src/main/java/com/fallonai/app/MainActivity.java
 
       - name: Build Debug APK
         run: gradle --no-daemon assembleDebug --stacktrace
@@ -136,7 +156,7 @@ jobs:
       - name: Build Release APK
         run: gradle --no-daemon assembleRelease --stacktrace
 
-      - name: Upload APK files
+      - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
           name: FallonAI-APKs
